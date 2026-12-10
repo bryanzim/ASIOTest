@@ -23,6 +23,7 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -566,9 +567,9 @@ namespace ASIOTest
 
         using ASIOMessageHandler = decltype(ASIOCallbacks::asioMessage);
 
-        long HandleSelectorSupportedMessage([[maybe_unused]] long selector, long value, [[maybe_unused]] void* message, [[maybe_unused]] double* opt);
+        ASIOInt32 HandleSelectorSupportedMessage([[maybe_unused]] ASIOInt32 selector, ASIOInt32 value, [[maybe_unused]] void* message, [[maybe_unused]] double* opt);
 
-        long HandleSupportsTimeInfoMessage([[maybe_unused]] long selector, [[maybe_unused]] long value, [[maybe_unused]] void* message, [[maybe_unused]] double* opt) { return 1; }
+        ASIOInt32 HandleSupportsTimeInfoMessage([[maybe_unused]] ASIOInt32 selector, [[maybe_unused]] ASIOInt32 value, [[maybe_unused]] void* message, [[maybe_unused]] double* opt) { return 1; }
 
         constexpr std::array<std::pair<long, ASIOMessageHandler>, 2U> message_selector_handlers{
             {
@@ -577,7 +578,7 @@ namespace ASIOTest
              }
         };
 
-        long HandleSelectorSupportedMessage([[maybe_unused]] long selector, long value, [[maybe_unused]] void* message, [[maybe_unused]] double* opt)
+        ASIOInt32 HandleSelectorSupportedMessage([[maybe_unused]] ASIOInt32 selector, ASIOInt32 value, [[maybe_unused]] void* message, [[maybe_unused]] double* opt)
         {
             Log() << "Being queried for message selector " << ::dechamps_ASIOUtil::GetASIOMessageSelectorString(value);
             return ::dechamps_cpputil::Find(value, message_selector_handlers).has_value() ? 1 : 0;
@@ -645,15 +646,16 @@ namespace ASIOTest
 
             struct ChannelCounts
             {
-                long input;
-                long output;
+                ASIOInt32 input;
+                ASIOInt32 output;
             };
 
             ChannelCounts GetChannels()
             {
                 Log(false) << "Querying driver for channel count...";
                 Log() << "ASIOGetChannels()";
-                long numInputChannels, numOutputChannels;
+                ASIOInt32 numInputChannels{};
+                ASIOInt32 numOutputChannels{};
                 const auto error = PrintError(ASIOGetChannels(&numInputChannels, &numOutputChannels));
                 if (error != ASE_OK)
                 {
@@ -665,10 +667,10 @@ namespace ASIOTest
 
             struct BufferSize
             {
-                long min{ LONG_MIN };
-                long max{ LONG_MIN };
-                long preferred{ LONG_MIN };
-                long granularity{ LONG_MIN };
+                ASIOInt32 min{ (std::numeric_limits<ASIOInt32>::min)() };
+                ASIOInt32 max{ (std::numeric_limits<ASIOInt32>::min)() };
+                ASIOInt32 preferred{ (std::numeric_limits<ASIOInt32>::min)() };
+                ASIOInt32 granularity{ (std::numeric_limits<ASIOInt32>::min)() };
             };
 
             std::optional<BufferSize> GetBufferSize()
@@ -809,7 +811,7 @@ namespace ASIOTest
                 }
                 Log() << ", bufferSize = " << bufferSize << ", bufferSwitch = " << reinterpret_cast<void*>(callbacks.bufferSwitch) << " sampleRateDidChange = " << reinterpret_cast<void*>(callbacks.sampleRateDidChange) << " asioMessage = " << reinterpret_cast<void*>(callbacks.asioMessage) << " bufferSwitchTimeInfo = " << reinterpret_cast<void*>(callbacks.bufferSwitchTimeInfo) << ")";
 
-                if (PrintError(ASIOCreateBuffers(bufferInfos.data(), static_cast<long>(bufferInfos.size()), bufferSize, &callbacks)) != ASE_OK)
+                if (PrintError(ASIOCreateBuffers(bufferInfos.data(), static_cast<ASIOInt32>(bufferInfos.size()), bufferSize, &callbacks)) != ASE_OK)
                 {
                     return Buffers{};
                 }
@@ -818,7 +820,8 @@ namespace ASIOTest
 
             _Check_return_ bool GetLatencies()
             {
-                long inputLatency = LONG_MIN, outputLatency = LONG_MIN;
+                ASIOInt32 inputLatency{ (std::numeric_limits<ASIOInt32>::min)() };
+                ASIOInt32 outputLatency{ (std::numeric_limits<ASIOInt32>::min)() };
                 Log(false) << "Querying latencies...";
                 Log() << "ASIOGetLatencies()";
                 if (PrintError(ASIOGetLatencies(&inputLatency, &outputLatency)) != ASE_OK)
