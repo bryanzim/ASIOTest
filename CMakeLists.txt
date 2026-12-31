@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.11)
+cmake_minimum_required(VERSION 3.21)
 project(ASIOTest DESCRIPTION "Generic ASIO Test Suite")
 
 find_package(cxxopts CONFIG REQUIRED)
@@ -7,7 +7,9 @@ find_package(dechamps_cpplog CONFIG REQUIRED)
 find_package(dechamps_ASIOUtil CONFIG REQUIRED)
 find_package(sndfile CONFIG REQUIRED)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 # clang-cl does not implement MSVC /analyze.
 # /wd4458 and /wd4456 suppress shadowing warnings from lambdas that intentionally
 # reuse the name of the variable they initialize.
