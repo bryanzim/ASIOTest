@@ -94,7 +94,7 @@ namespace ASIOTest
             std::optional<std::vector<long>> inputChannels;
             std::optional<std::vector<long>> outputChannels;
             std::optional<std::string> playbackFromFile;
-            LogMode logMode;
+            LogMode logMode{ LogMode::ASYNC };
             bool verboseLog{ false };
             std::optional<std::string> recordToFile;
             std::optional<double> sampleRate;
@@ -471,13 +471,18 @@ namespace ASIOTest
 
             std::vector<std::uint8_t> Read()
             {
-                const auto readSizeBytes = 12 * sndfile.second.channels * 1024; // 12 is the least common multiple of 2 (16-bit), 3 (24-bit) and 4 (32-bit), so the read will always be aligned
+                if (sndfile.second.channels <= 0)
+                {
+                    throw std::runtime_error("Input file has no channels");
+                }
+                // 12 is the least common multiple of 2 (16-bit), 3 (24-bit) and 4 (32-bit), so the read will always be aligned.
+                const std::size_t readSizeBytes{ 12U * static_cast<std::size_t>(sndfile.second.channels) * 1024U };
                 std::vector<std::uint8_t> data;
                 for (;;)
                 {
                     data.resize(data.size() + readSizeBytes);
-                    const auto bytesRead = sf_read_raw(sndfile.first.get(), data.data() + data.size() - readSizeBytes, readSizeBytes);
-                    if ((bytesRead <= 0) || (bytesRead > readSizeBytes))
+                    const auto bytesRead = sf_read_raw(sndfile.first.get(), data.data() + data.size() - readSizeBytes, static_cast<sf_count_t>(readSizeBytes));
+                    if ((bytesRead <= 0) || (bytesRead > static_cast<sf_count_t>(readSizeBytes)))
                     {
                         const auto sfError = sf_error(sndfile.first.get());
                         if ((bytesRead != 0) || (sfError != SF_ERR_NO_ERROR))
@@ -513,7 +518,7 @@ namespace ASIOTest
                     {
                         throw std::runtime_error(std::string("Unable to write to output file: ") + sf_strerror(sndfile.first.get()));
                     }
-                    bufferIt += static_cast<int>(bytesWritten);
+                    bufferIt += static_cast<std::vector<std::uint8_t>::difference_type>(bytesWritten);
                 }
             }
 
@@ -691,7 +696,7 @@ namespace ASIOTest
             {
                 Log(false) << "Querying driver for current sample rate...";
                 Log() << "ASIOGetSampleRate()";
-                ASIOSampleRate sampleRate{ NAN };
+                ASIOSampleRate sampleRate{ std::numeric_limits<ASIOSampleRate>::quiet_NaN() };
                 const auto error = PrintError(ASIOGetSampleRate(&sampleRate));
                 if (error != ASE_OK)
                 {
@@ -1065,6 +1070,12 @@ namespace ASIOTest
                     return false;
                 }
                 const auto bufferSizeFrames = config.bufferSizeFrames.has_value() ? *config.bufferSizeFrames : bufferSize->preferred;
+                if (bufferSizeFrames <= 0)
+                {
+                    Log(false) << "Invalid buffer size: " << bufferSizeFrames;
+                    return false;
+                }
+                const auto bufferSizeSamples = static_cast<std::size_t>(bufferSizeFrames);
 
                 std::size_t maxBufferSwitchCount{ config.defaultBufferSwitchCount };
                 if (config.bufferSwitchCount.has_value())
@@ -1079,8 +1090,8 @@ namespace ASIOTest
                         throw std::runtime_error("Input ends in the middle of a frame");
                     }
                     const auto inputSizeInFrames = playbackData->size() / frameSize;
-                    maxBufferSwitchCount = inputSizeInFrames / bufferSizeFrames;
-                    if (inputSizeInFrames % bufferSizeFrames != 0)
+                    maxBufferSwitchCount = inputSizeInFrames / bufferSizeSamples;
+                    if ((inputSizeInFrames % bufferSizeSamples) != 0U)
                     {
                         ++maxBufferSwitchCount;
                     }
@@ -1094,13 +1105,13 @@ namespace ASIOTest
                 if (playbackData.has_value())
                 {
                     const auto inputFrameSize = *playbackSampleSize * outputChannels.size();
-                    playbackData->resize(inputFrameSize * bufferSizeFrames * maxBufferSwitchCount);
+                    playbackData->resize(inputFrameSize * bufferSizeSamples * maxBufferSwitchCount);
                 }
                 if (recordData.has_value())
                 {
                     const auto outputFrameSize = *recordSampleSize * inputChannels.size();
                     // Fill the memory to force the operating system to actually commit the pages.
-                    recordData->resize(outputFrameSize * bufferSizeFrames * maxBufferSwitchCount, 0x88U);
+                    recordData->resize(outputFrameSize * bufferSizeSamples * maxBufferSwitchCount, 0x88U);
                     recordData->clear();
                 }
 
@@ -1138,18 +1149,18 @@ namespace ASIOTest
                     {
                         return;
                     }
-                    const auto interleavedBufferSizeInBytes = outputChannels.size() * bufferSizeFrames * *playbackSampleSize;
+                    const auto interleavedBufferSizeInBytes = outputChannels.size() * bufferSizeSamples * *playbackSampleSize;
                     const auto inputStart = playbackData->data() + bufferOffset * interleavedBufferSizeInBytes;
-                    CopyFromInterleavedBuffer(buffers.info, *playbackSampleSize, bufferSizeFrames, doubleBufferIndex, inputStart, static_cast<long>(outputChannels.size()));
+                    CopyFromInterleavedBuffer(buffers.info, *playbackSampleSize, bufferSizeSamples, doubleBufferIndex, inputStart, outputChannels.size());
                 };
                 auto record = [&](long doubleBufferIndex) {
                     if (!recordData.has_value())
                     {
                         return;
                     }
-                    const auto interleavedBufferSizeInBytes = inputChannels.size() * bufferSizeFrames * *recordSampleSize;
+                    const auto interleavedBufferSizeInBytes = inputChannels.size() * bufferSizeSamples * *recordSampleSize;
                     recordData->resize(recordData->size() + interleavedBufferSizeInBytes);
-                    CopyToInterleavedBuffer(buffers.info, *recordSampleSize, bufferSizeFrames, doubleBufferIndex, recordData->data() + recordData->size() - interleavedBufferSizeInBytes, static_cast<long>(inputChannels.size()));
+                    CopyToInterleavedBuffer(buffers.info, *recordSampleSize, bufferSizeSamples, doubleBufferIndex, recordData->data() + recordData->size() - interleavedBufferSizeInBytes, inputChannels.size());
                 };
 
                 std::counting_semaphore<2> stop(0);
